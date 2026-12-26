@@ -27,7 +27,8 @@ button,input{font:inherit}:focus-visible{outline:3px solid var(--gold);outline-o
 .card .cut{display:flex;align-items:center;gap:10px;min-height:44px}.card .cut[hidden]{display:none}.card .cut input{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--gold)}
 .name{font-weight:800;font-size:18px;overflow-wrap:anywhere;margin:0 0 14px}
 .save{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--gold);color:var(--on);font-weight:800;font-size:18px;cursor:pointer}
-.save:disabled{opacity:.6}
+.save:disabled{opacity:.6}.acts{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px}.acts.one{grid-template-columns:1fr}
+.share{display:flex;align-items:center;justify-content:center;gap:10px}.share svg{width:24px;flex:none}.share[hidden]{display:none}.acts:not(.one) .down{background:var(--bg);color:var(--ink);border:2px solid var(--gold)}
 .msg{margin:10px 0 0;min-height:1.6em}.bad{color:var(--bad);font-weight:600}
 .pages{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;margin-top:12px;padding-bottom:6px}
 .pg,.stage{position:relative;border:1px solid var(--line);background:#fff;overflow:hidden}.pg{flex:none;width:150px}
@@ -158,8 +159,8 @@ async function readQuote(page){
 // date only, from the file's name, else the one printed in the quotation
 function fileDate(n){const m=n.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})(?!\d)/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}
 const clean=s=>tidy(s.replace(/[\\/:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e]/g,' '));
-const tail=(date,no)=>clean([date,no.trim()&&'Quotation '+no].filter(Boolean).join(' '))+'.pdf';
-function outName(name,date,no){return clean('عرض سعر '+name)+' '+tail(date,no)}
+const tail=(date,no)=>clean([date,no.trim()&&'QTN No '+no].filter(Boolean).join(' '))+'.pdf';
+function outName(name,date,no){return(clean('عرض سعر '+name)+' '+tail(date,no)).replace(' .pdf','.pdf')}
 
 // Which pages of a file are already the promo sheet: compares their words with it
 async function words(page){return new Set((await page.getTextContent()).items.map(i=>i.str).join(' ').normalize('NFKC').split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2))}
@@ -431,25 +432,40 @@ async function add(file){
       if((use.header&&kit.header)||(use.footer&&kit.footer))await dress(pdf,b.bytes,await b.info(),use);
       return pdf;
     };
-    card.innerHTML=`<label>اسم العميل<input id="n${k}" autocomplete="off"></label><label>التاريخ<input id="d${k}" dir="ltr" autocomplete="off"></label><label>رقم العرض<input id="q${k}" dir="ltr" autocomplete="off"></label><label class="cut" hidden><input type="checkbox" id="c${k}" checked><span>حذف ورقة الإمضاء (الصفحة 2)</span></label>${EXTRAS(k)}<p class="name" dir="rtl"></p><button class="save" type="button">حفظ الملف</button><p class="msg" role="status"></p><div class="pages" tabindex="0" aria-label="صفحات الملف"></div>`;
-    const n=$('n'+k),d=$('d'+k),o=$('q'+k),show=card.querySelector('.name'),btn=card.querySelector('.save'),msg=card.querySelector('.msg');
+    card.innerHTML=`<label>اسم العميل<input id="n${k}" autocomplete="off"></label><label>التاريخ<input id="d${k}" dir="ltr" autocomplete="off"></label><label>رقم العرض<input id="q${k}" dir="ltr" autocomplete="off"></label><label class="cut" hidden><input type="checkbox" id="c${k}" checked><span>حذف ورقة الإمضاء (الصفحة 2)</span></label>${EXTRAS(k)}<p class="name" dir="rtl"></p><div class="acts"><button class="save share" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span>مشاركة الملف</span></button><button class="save down" type="button">حفظ</button></div><p class="msg" role="status"></p><div class="pages" tabindex="0" aria-label="صفحات الملف"></div>`;
+    let ready=null,making=0,timer;
+    const n=$('n'+k),d=$('d'+k),o=$('q'+k),show=card.querySelector('.name'),btn=card.querySelector('.down'),share=card.querySelector('.share'),msg=card.querySelector('.msg');
     const say=(t,bad)=>{msg.textContent=t;msg.classList.toggle('bad',!!bad)};
-    const upd=()=>{const x=document.createElement('bdi');x.dir='ltr';x.textContent=tail(d.value,o.value);show.replaceChildren(clean('عرض سعر '+n.value)+' ',x);btn.disabled=!n.value.trim()};
+    const upd=()=>{const x=document.createElement('bdi');x.dir='ltr';x.textContent=tail(d.value,o.value);show.replaceChildren(clean('عرض سعر '+n.value)+' ',x);btn.disabled=share.disabled=!ready||!n.value.trim()};
     n.value=q.name;d.value=date;o.value=q.no;n.oninput=d.oninput=o.oninput=upd;upd();
-    if(!q.name)say('ما لقيتش اسم العميل جوه الملف. اكتبه فوق.',true);
-    btn.onclick=async()=>{
-      btn.disabled=true;
+    const lost=[!q.name&&'اسم العميل',!date&&'التاريخ',!q.no&&'رقم العرض'].filter(Boolean);
+    if(lost.length)say('ما لقيتش '+lost.join(' ولا ')+' جوه الملف. اكتبه فوق.',true);
+    // The finished file is made ahead of the tap: phones open the share sheet only straight from a tap
+    const make=async()=>{
+      const t=++making;
       try{
-        const filename=outName(n.value,d.value,o.value);
-        if(use.stamp&&!stamp){say('الختم مقفول على الجهاز ده. افتح الأداة من الرابط الخاص، أو شيل علامة «إضافة ختم».',true);return}
-        const out=await build(c.checked);if(use.stamp)await press(out,use.skip.stamp);
+        const filename=outName(n.value,d.value,o.value),out=await build(c.checked);
+        if(use.stamp&&stamp)await press(out,use.skip.stamp);
         out.setTitle(filename.slice(0,-4));
-        download(filename,new Blob([await out.save()],{type:'application/pdf'}));
-        say('الملف نزل على جهازك.');
-      }catch(e){
-        say('الحفظ ما نفعش. جرب تاني.',true);
-      }finally{upd()}
+        const f=new File([await out.save()],filename,{type:'application/pdf'});
+        if(t===making){ready=f;share.querySelector('span').textContent='مشاركة الملف';upd()}
+      }catch{if(t===making){share.querySelector('span').textContent='مشاركة الملف';say('الملف ما اتجهزش. جرب ترفعه تاني.',true)}}
     };
+    const prep=()=>{
+      if(!card.isConnected){cards.delete(prep);clearTimeout(timer);return}
+      making++;ready=null;share.querySelector('span').textContent='بيتجهز…';upd();clearTimeout(timer);timer=setTimeout(make,350);
+    };
+    const locked=()=>use.stamp&&!stamp&&(say('الختم مقفول على الجهاز ده. افتح الأداة من الرابط الخاص، أو شيل علامة «إضافة ختم».',true),true);
+    let can=false;try{can=!!navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}
+    if(!can){share.hidden=true;share.parentElement.classList.add('one');btn.textContent='حفظ الملف'}
+    share.onclick=async()=>{
+      if(!ready||locked())return;
+      try{await navigator.share({files:[ready]});say('')}
+      catch(e){if(e?.name!=='AbortError')say('المشاركة ما فتحتش. اضغط تاني، أو احفظ الملف وابعته من عندك.',true)}
+    };
+    btn.onclick=()=>{if(!ready||locked())return;download(ready.name,ready);say('الملف نزل على جهازك.')};
+    card.addEventListener('input',prep); // not change: it fires as a tap leaves a field, and would swallow that tap
+    cards.add(prep);
     const box=card.querySelector('.pages'),c=$('c'+k);
     const paint=stampUI(card,k,say,use);
     let turn=0;
@@ -471,7 +487,7 @@ async function add(file){
     card.querySelector('.extras').addEventListener('change',tell);tell();
     c.parentElement.hidden=sign<0;
     c.onchange=()=>{say('');rebuild()};
-    rebuilds.add(rebuild);await stampReady;rebuild();
+    rebuilds.add(rebuild);await stampReady;rebuild();prep();
   }catch(e){
     const p=document.createElement('p');p.className='msg bad';p.textContent=file.name+': '+(AR.test(e?.message)?e.message:'ما قدرتش أجهز الملف ده.');card.replaceChildren(p);
   }
