@@ -234,8 +234,11 @@ async function measure(bytes){
     for(const b of wide)if(b.top<45&&b.end<H*.2)head=Math.max(head,b.end);
     // a footer: a wide picture at the bottom, or a coloured band across the whole page
     for(const b of wide)if(b.end>H-45&&b.top>H*.82)foot=Math.min(foot,b.top);
-    const px=c.getContext('2d').getImageData(0,0,c.width,c.height).data,band=y=>{let n=0;for(let x=0;x<c.width;x+=3){const q=(y*c.width+x)*4;if(Math.min(px[q],px[q+1],px[q+2])<200)n++}return n*3>c.width*.9};
-    const run=(y,d,end)=>{let last=-1,miss=0;for(;y!==end&&miss<14*k;y+=d)if(band(y)){last=y;miss=0}else miss++;return last};
+    const px=c.getContext('2d').getImageData(0,0,c.width,c.height).data,dark=(x,y,t)=>{const q=(y*c.width+x)*4;return Math.min(px[q],px[q+1],px[q+2])<t};
+    // a footer's colour reaches both edges of the paper on every row, behind its text too; a table never does
+    const band=y=>{let n=0,e=0,m=0;for(let x=0;x<c.width;x+=3)if(dark(x,y,150))n++;if(n*3>c.width*.9)return true;for(let j=3;j<9;j++){m+=2;if(dark(j,y,190))e++;if(dark(c.width-1-j,y,190))e++}return e>=m*.8&&n*3>c.width*.3};
+    // from the page's edge inwards: solid colour only. A thin line, such as a table's border, is not part of it
+    const run=(y,d,end)=>{let last=-1,miss=0,from=null;for(;y!==end;y+=d){if(band(y)){from??=y;miss=0;if(Math.abs(y-from)>=4*k)last=y}else{from=null;if(++miss>(last<0?18:4)*k)break}}return last};
     const dn=run(c.height-1,-1,Math.floor(c.height*.82)),up=run(0,1,Math.floor(c.height*.2));
     if(dn>-1&&(c.height-1-dn)/k>12)foot=Math.min(foot,dn/k);
     if(up>-1&&up/k>12)head=Math.max(head,up/k+1);
@@ -250,12 +253,14 @@ async function measure(bytes){
       for(let y=0;y<H*.22*k;y++){const q=row(y);if(q){if(y0<0){if(y>60*k)break;y0=y}y1=y;l=Math.min(l,q[0]);r=Math.max(r,q[1]);gap=0}else if(y0>-1&&++gap>7*k)break}
       if(y0>-1&&gap>7*k&&(y1-y0)/k>25&&r-l>c.width*.6)head=y1/k+2;
     }
+    // the faint outermost rows of the old footer go with it
+    if(foot<H){let y=Math.min(c.height-1,Math.round(foot*k)),i=0;const faint=y=>dark(5,y,250)&&dark(c.width-6,y,250);while(i++<6*k&&(faint(y-1)||faint(y-2)))y--;foot=Math.min(foot,(y-1)/k)}
     const z=ink(c,head*k,foot*k)||[v.height/2,v.height/2];
     out.push({head,foot,top:Math.max(head,z[0]/k-1.5),end:Math.min(foot,z[1]/k+1.5)});
   }
   doc.destroy();return out;
 }
-const DROP=10; // points left clear above the header
+const DROP=18; // points left clear above the header
 // The chosen header and footer always sit at the very top and bottom, in place of any already there.
 // Content moves only when it would otherwise be covered.
 async function dress(pdf,bytes,info,use){
