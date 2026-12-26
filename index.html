@@ -39,7 +39,8 @@ button,input{font:inherit}:focus-visible{outline:3px solid var(--gold);outline-o
 .extras summary::-webkit-details-marker{display:none}.extras summary svg{flex:none;width:28px;color:var(--gold)}
 .extras summary small{margin-inline-start:auto;font-size:14px;font-weight:400;text-align:end}
 .extras .in{padding:4px 14px 14px}.part{padding:6px 0;border-top:1px solid var(--line)}.part .cut{margin:0}.part .tools{padding:8px 0}
-.hf{margin:0}.card select[hidden]{display:none}.live .row>span{flex:0 0 48px}.live .size{flex:1 1 60px}.promos{display:grid;gap:8px;margin:0;padding:0;list-style:none}.promos li{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.promos span{flex:1 1 110px;overflow-wrap:anywhere}
+.hf{margin:0}.card select[hidden]{display:none}.live .row>span{flex:0 0 48px}.live .size{flex:1 1 60px}.hf .skip{flex:1 1 100%}.card .skip[hidden]{display:none}.card .skip{margin:8px 0 4px}.skip small{display:block;font-weight:400;font-size:14px}.pw{flex:none;margin:0;text-align:center}.pw figcaption{margin-top:6px;font-weight:800;font-size:16px}
+.promos{display:grid;gap:8px;margin:0;padding:0;list-style:none}.promos li{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.promos span{flex:1 1 110px;overflow-wrap:anywhere}
 .tools{display:grid;gap:14px}.tools[hidden]{display:none}
 .stage{max-width:460px;width:100%;margin:auto}
 .stage .st{pointer-events:auto;touch-action:none;cursor:grab;outline:2px dashed #80601f;outline-offset:3px}
@@ -218,7 +219,19 @@ const stampReady=Promise.all([loadPart('header'),loadPart('footer'),openStamp().
 async function loadPart(n){try{kit[n]=await part(await file(n+'.png'))}catch{}}
 stampReady.then(()=>{for(const f of rebuilds)f();for(const f of cards)f()});
 const embed=(pdf,u)=>u.startsWith('data:image/png')?pdf.embedPng(u):pdf.embedJpg(u);
-const pagesFor=(where,n)=>({first:[0],last:[n-1],ends:[0,n-1],all:[...Array(n).keys()],butlast:[...Array(Math.max(1,n-1)).keys()]})[where];
+// "3", "3, 5" or "3-5", in Arabic or Latin digits -> page numbers
+function pageNumbers(t){
+  const out=new Set,x=(t||'').replace(/[\u0660-\u0669]/g,d=>d.charCodeAt(0)-0x660).replace(/[\u06f0-\u06f9]/g,d=>d.charCodeAt(0)-0x6f0);
+  for(const m of x.matchAll(/(\d+)(?:\s*[-\u2013]\s*(\d+))?/g)){const a=+m[1],b=+(m[2]||a);for(let i=Math.min(a,b);i<=Math.max(a,b)&&out.size<500;i++)out.add(i)}
+  return out;
+}
+const pagesFor=(where,n,skip)=>{const all=[...Array(n).keys()];return where==='first'?[0]:where==='last'?[n-1]:where==='ends'?[...new Set([0,n-1])]:where==='butlast'?all.slice(0,Math.max(1,n-1)):where==='except'?all.filter(i=>!pageNumbers(skip).has(i+1)):all};
+// the box for the page numbers: shown only with that choice, and says when a number is not in the file
+function skipBox(el,on,skip,n){
+  el.hidden=!on;if(!on)return;
+  const v=[...pageNumbers(skip)],bad=v.filter(x=>x<1||x>n),t=el.querySelector('small');
+  t.textContent=bad.length?`الملف فيه ${n} صفحات بس.`:v.length?'':'اكتب الرقم اللي تحت الصفحة. لأكتر من صفحة: 3, 5';t.classList.toggle('bad',!!bad.length);
+}
 const OWN=92; // the program's own header fills the top 92 points
 // For each page, in points from the top: where an existing header ends (head), where an existing
 // footer starts (foot), and where the content between them starts and ends
@@ -280,7 +293,7 @@ async function dress(pdf,bytes,info,use){
   const ps=pdf.getPages(),N=ps.length,white=PDFLib.rgb(1,1,1),pic={};let plain;
   for(const n in hf)if(use[n]&&kit[n])pic[n]=await embed(pdf,kit[n].img);
   for(let i=0;i<N;i++){
-    const top=pic.header&&pagesFor(hf.header.where,N).includes(i),bot=pic.footer&&pagesFor(hf.footer.where,N).includes(i);
+    const top=pic.header&&pagesFor(hf.header.where,N,use.skip.header).includes(i),bot=pic.footer&&pagesFor(hf.footer.where,N,use.skip.footer).includes(i);
     if(!top&&!bot)continue;
     const p=ps[i],{width:W,height:H}=p.getSize(),m=info[i],size=n=>{const h=Math.min(W*kit[n].ratio,150);return{h,w:h/kit[n].ratio}};
     const h=top&&size('header'),f=bot&&size('footer'),len=m.end-m.top;
@@ -302,7 +315,7 @@ async function dress(pdf,bytes,info,use){
     if(f)p.drawImage(pic.footer,{x:(W-f.w)/2,y:0,width:f.w,height:f.h});
   }
 }
-const chosen=n=>({first:[0],last:[n-1],ends:n>1?[0,n-1]:[0],all:[...Array(n).keys()],butlast:[...Array(Math.max(1,n-1)).keys()]})[place.where];
+const chosen=(n,skip)=>pagesFor(place.where,n,skip);
 // keeps the stamp inside a page whose height/width is hw
 function fit(hw){
   place.w=Math.min(.8,Math.max(.06,place.w));
@@ -313,19 +326,19 @@ function fit(hw){
 const cards=new Set();
 const moved=()=>{for(const f of cards)f();keep('stamp-place',JSON.stringify(place))};
 const put=i=>{if(i.getAttribute('src')!==stamp.url)i.src=stamp.url;i.style.left=place.x*100+'%';i.style.top=place.y*100+'%';i.style.width=place.w*100+'%'};
-async function press(pdf){
+async function press(pdf,skip){
   if(!stamp)return;
   const img=await pdf.embedPng(stamp.url),ps=pdf.getPages();
-  for(const i of chosen(ps.length)){
+  for(const i of chosen(ps.length,skip)){
     const b=ps[i].getCropBox(),w=place.w*b.width,h=w*stamp.ratio;
     ps[i].drawImage(img,{x:b.x+place.x*b.width-w/2,y:b.y+b.height*(1-place.y)-h/2,width:w,height:h});
   }
 }
 const ARROWS={up:['فوق','M12 20V5M5 12l7-7 7 7',0,-1],down:['تحت','M12 4v15M5 12l7 7 7-7',0,1],right:['يمين','M4 12h15M12 5l7 7-7 7',1,0],left:['شمال','M20 12H5M12 5l-7 7 7 7',-1,0]};
-const HF=k=>['header','footer'].map(n=>`<div class="part hf" data-n="${n}" hidden><label class="cut"><input type="checkbox" id="${n[0]}${k}"><span>إضافة ${NAMES[n]}</span></label><select id="${n[0]}w${k}" aria-label="${NAMES[n]} يظهر على"><option value="all">كل الأوراق</option><option value="butlast">كل الأوراق ما عدا الأخيرة</option><option value="first">الورقة الأولى فقط</option><option value="last">الورقة الأخيرة فقط</option><option value="ends">الأولى والأخيرة</option></select></div>`).join('');
+const HF=k=>['header','footer'].map(n=>`<div class="part hf" data-n="${n}" hidden><label class="cut"><input type="checkbox" id="${n[0]}${k}"><span>إضافة ${NAMES[n]}</span></label><select id="${n[0]}w${k}" aria-label="${NAMES[n]} يظهر على"><option value="all">كل الأوراق</option><option value="butlast">كل الأوراق ما عدا الأخيرة</option><option value="except">كل الأوراق ما عدا صفحة رقم…</option><option value="first">الورقة الأولى فقط</option><option value="last">الورقة الأخيرة فقط</option><option value="ends">الأولى والأخيرة</option></select><label class="skip" hidden><span>رقم الصفحة اللي مش عايزه عليها</span><input id="${n[0]}x${k}" dir="ltr" inputmode="text" autocomplete="off" placeholder="3"><small></small></label></div>`).join('');
 const STAMP=k=>`<div class="part stamp"><label class="cut"><input type="checkbox" id="s${k}"><span>إضافة ختم</span></label><div class="tools" hidden>
 <p class="lock bad" hidden>الختم مقفول على الجهاز ده. افتح الأداة مرة واحدة من الرابط الخاص بتاع الختم.</p>
-<div class="tools live" hidden><label>الختم يظهر على<select id="p${k}"><option value="first">الورقة الأولى فقط</option><option value="last">الورقة الأخيرة فقط</option><option value="ends">الأولى والأخيرة</option><option value="all">كل الأوراق</option><option value="butlast">كل الأوراق ما عدا الأخيرة</option></select></label>
+<div class="tools live" hidden><label>الختم يظهر على<select id="p${k}"><option value="first">الورقة الأولى فقط</option><option value="last">الورقة الأخيرة فقط</option><option value="ends">الأولى والأخيرة</option><option value="all">كل الأوراق</option><option value="butlast">كل الأوراق ما عدا الأخيرة</option><option value="except">كل الأوراق ما عدا صفحة رقم…</option></select></label><label class="skip" hidden><span>رقم الصفحة اللي مش عايزه عليها</span><input id="px${k}" dir="ltr" inputmode="text" autocomplete="off" placeholder="3"><small></small></label>
 <div class="stage"><canvas></canvas><img class="st" alt="الختم. حركه بالسحب أو بالأسهم" tabindex="0" draggable="false"></div>
 <div class="row"><span>الحجم</span><button class="b" type="button" data-z="-1" aria-label="تصغير الختم">−</button><input class="size" id="z${k}" type="range" min="6" max="80" step="1" dir="ltr" aria-label="حجم الختم"><button class="b" type="button" data-z="1" aria-label="تكبير الختم">+</button></div>
 <div class="row"><span>المكان</span>${Object.entries(ARROWS).map(([n,a])=>`<button class="b" type="button" data-m="${n}" aria-label="${a[0]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${a[1]}"/></svg></button>`).join('')}</div></div></div></div>`;
@@ -356,9 +369,10 @@ function stampUI(card,k,say,use){
   const paint=()=>{
     if(!card.isConnected){cards.delete(paint);return}
     on.checked=use.stamp;f('.tools').hidden=!use.stamp;f('.live').hidden=!stamp;f('.lock').hidden=!!stamp;
-    const pgs=[...box.children],live=use.stamp&&stamp&&pgs.length,pick=live?chosen(pgs.length):[];
+    const pgs=[...box.querySelectorAll('.pg')],live=use.stamp&&stamp&&pgs.length,pick=live?chosen(pgs.length,use.skip.stamp):[];
+    skipBox(f('.stamp .skip'),place.where==='except',use.skip.stamp,pgs.length);
     if(live){
-      const src=pgs[pick[0]].querySelector('canvas');
+      const src=pgs[pick[0]??0].querySelector('canvas');
       if(shown!==src){shown=src;cv.width=src.width;cv.height=src.height;cv.getContext('2d').drawImage(src,0,0)}
       fit(hw());put(im);sel.value=place.where;size.value=Math.round(place.w*100);
     }
@@ -367,6 +381,7 @@ function stampUI(card,k,say,use){
   cards.add(paint);
   on.onchange=()=>{use.stamp=on.checked;paint()};
   sel.onchange=()=>{place.where=sel.value;moved()};
+  $('px'+k).oninput=e=>{use.skip.stamp=e.target.value;paint()};
   size.oninput=()=>{place.w=size.value/100;moved()};
   const go=(x,y)=>{place.x+=x*.01;place.y+=y*.01;moved()};
   f('.live').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.z){place.w+=b.dataset.z*.01;moved()}else if(b.dataset.m)go(ARROWS[b.dataset.m][2],ARROWS[b.dataset.m][3])});
@@ -382,7 +397,7 @@ async function draw(buf,box){
   const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise;
   for(let i=1;i<=doc.numPages;i++){
     const p=await doc.getPage(i),v=p.getViewport({scale:760/p.getViewport({scale:1}).width}),c=document.createElement('canvas');
-    c.width=v.width;c.height=v.height;c.setAttribute('role','img');c.setAttribute('aria-label','صفحة '+i);const g=document.createElement('div');g.className='pg';g.append(c);box.append(g);
+    c.width=v.width;c.height=v.height;c.setAttribute('role','img');c.setAttribute('aria-label','صفحة '+i);const g=document.createElement('div'),w=document.createElement('figure'),t=document.createElement('figcaption');g.className='pg';g.append(c);w.className='pw';t.textContent='صفحة '+i;w.append(g,t);box.append(w);
     await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
   }
   doc.destroy();
@@ -400,7 +415,7 @@ async function add(file){
     const q=await readQuote(await doc.getPage(1)),own=[...Array(total).keys()].filter(i=>!old.includes(i));
     const sign=own.length===2&&await signOnly(await doc.getPage(own[1]+1))?own[1]:-1;doc.destroy();
     const date=fileDate(file.name)||q.date;
-    const use={header:false,footer:false,stamp:false,promo:true},bases={};
+    const use={header:false,footer:false,stamp:false,promo:true,skip:{header:'',footer:'',stamp:''}},bases={};
     const base=cut=>bases[[cut,use.promo,promoTurn]]??=(async()=>{
       const ads=use.promo?await promoBytes():[];
       const pdf=await PDFLib.PDFDocument.load(src,{updateMetadata:false});
@@ -427,7 +442,7 @@ async function add(file){
       try{
         const filename=outName(n.value,d.value,o.value);
         if(use.stamp&&!stamp){say('الختم مقفول على الجهاز ده. افتح الأداة من الرابط الخاص، أو شيل علامة «إضافة ختم».',true);return}
-        const out=await build(c.checked);if(use.stamp)await press(out);
+        const out=await build(c.checked);if(use.stamp)await press(out,use.skip.stamp);
         out.setTitle(filename.slice(0,-4));
         download(filename,new Blob([await out.save()],{type:'application/pdf'}));
         say('الملف نزل على جهازك.');
@@ -441,13 +456,14 @@ async function add(file){
     const rebuild=async()=>{
       if(!card.isConnected){rebuilds.delete(rebuild);return}
       const t=++turn;
-      for(const el of card.querySelectorAll('.hf')){const n=el.dataset.n;el.hidden=!kit[n];el.querySelector('input').checked=use[n];const w=el.querySelector('select');w.value=hf[n].where;w.hidden=!use[n]}
-      try{const pdf=await build(c.checked);if(t!==turn)return;const b=document.createDocumentFragment();await draw(await pdf.save(),b);if(t===turn){box.replaceChildren(b);paint()}}
+      for(const el of card.querySelectorAll('.hf')){const n=el.dataset.n;el.hidden=!kit[n];el.querySelector('input[type=checkbox]').checked=use[n];const w=el.querySelector('select');w.value=hf[n].where;w.hidden=!use[n];skipBox(el.querySelector('.skip'),use[n]&&hf[n].where==='except',use.skip[n],box.querySelectorAll('.pg').length)}
+      try{const pdf=await build(c.checked);if(t!==turn)return;const b=document.createDocumentFragment();await draw(await pdf.save(),b);if(t===turn){box.replaceChildren(b);paint();for(const el of card.querySelectorAll('.hf')){const n=el.dataset.n;skipBox(el.querySelector('.skip'),use[n]&&hf[n].where==='except',use.skip[n],box.querySelectorAll('.pg').length)}}}
       catch{if(t===turn)say('المعاينة ما ظهرتش.',true)}
     };
     for(const el of card.querySelectorAll('.hf')){
       const n=el.dataset.n,go=()=>{keep('hf',JSON.stringify(hf));for(const f of rebuilds)f()};
-      el.querySelector('input').onchange=e=>{use[n]=e.target.checked;rebuild()};
+      el.querySelector('input[type=checkbox]').onchange=e=>{use[n]=e.target.checked;rebuild()};
+      let wait;$(n[0]+'x'+k).oninput=e=>{use.skip[n]=e.target.value;clearTimeout(wait);wait=setTimeout(rebuild,350)};
       el.querySelector('select').onchange=e=>{hf[n].where=e.target.value;go()};
     }
     promoUI(card,k,say,use,()=>rebuild());
