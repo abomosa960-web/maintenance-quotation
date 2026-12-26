@@ -159,7 +159,7 @@ async function readQuote(page){
 // date only, from the file's name, else the one printed in the quotation
 function fileDate(n){const m=n.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})(?!\d)/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}
 const clean=s=>tidy(s.replace(/[\\/:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e]/g,' '));
-const tail=(date,no)=>clean([date,no.trim()&&'QTN No '+no].filter(Boolean).join(' '))+'.pdf';
+const tail=(date,no)=>clean([date,no.trim()&&'QT No '+no].filter(Boolean).join(' '))+'.pdf';
 function outName(name,date,no){return(clean('عرض سعر '+name)+' '+tail(date,no)).replace(' .pdf','.pdf')}
 
 // Which pages of a file are already the promo sheet: compares their words with it
