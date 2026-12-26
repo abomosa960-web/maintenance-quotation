@@ -27,8 +27,8 @@ button,input{font:inherit}:focus-visible{outline:3px solid var(--gold);outline-o
 .card .cut{display:flex;align-items:center;gap:10px;min-height:44px}.card .cut[hidden]{display:none}.card .cut input{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--gold)}
 .name{font-weight:800;font-size:18px;overflow-wrap:anywhere;margin:0 0 14px}
 .save{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--gold);color:var(--on);font-weight:800;font-size:18px;cursor:pointer}
-.save:disabled{opacity:.6}.acts{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px}.acts.one{grid-template-columns:1fr}
-.share{display:flex;align-items:center;justify-content:center;gap:10px}.share svg{width:24px;flex:none}.share[hidden]{display:none}.acts:not(.one) .down{background:var(--bg);color:var(--ink);border:2px solid var(--gold)}
+.save:disabled{opacity:.6}.acts{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px}
+.share{display:flex;align-items:center;justify-content:center;gap:10px}.share svg{width:24px;flex:none}.acts .down{background:var(--bg);color:var(--ink);border:2px solid var(--gold)}
 .msg{margin:10px 0 0;min-height:1.6em}.bad{color:var(--bad);font-weight:600}
 .pages{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;margin-top:12px;padding-bottom:6px}
 .pg,.stage{position:relative;border:1px solid var(--line);background:#fff;overflow:hidden}.pg{flex:none;width:150px}
@@ -64,6 +64,7 @@ button,input{font:inherit}:focus-visible{outline:3px solid var(--gold);outline-o
 <script src="lib/pdf.min.js"></script>
 <script src="lib/pdf.worker.min.js"></script>
 <script>{
+const VERSION='143369fe';
 const $=i=>document.getElementById(i);
 const AR=/[\u0590-\u08ff\ufb50-\ufeff]/;
 // hands the finished file to the browser's own download
@@ -159,7 +160,7 @@ async function readQuote(page){
 // date only, from the file's name, else the one printed in the quotation
 function fileDate(n){const m=n.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})(?!\d)/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}
 const clean=s=>tidy(s.replace(/[\\/:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e]/g,' '));
-const tail=(date,no)=>clean([date,no.trim()&&'QT No '+no].filter(Boolean).join(' '))+'.pdf';
+const tail=(date,no)=>clean([date,no.trim()&&'Quote No '+no].filter(Boolean).join(' '))+'.pdf';
 function outName(name,date,no){return(clean('عرض سعر '+name)+' '+tail(date,no)).replace(' .pdf','.pdf')}
 
 // Which pages of a file are already the promo sheet: compares their words with it
@@ -456,10 +457,10 @@ async function add(file){
       making++;ready=null;share.querySelector('span').textContent='بيتجهز…';upd();clearTimeout(timer);timer=setTimeout(make,350);
     };
     const locked=()=>use.stamp&&!stamp&&(say('الختم مقفول على الجهاز ده. افتح الأداة من الرابط الخاص، أو شيل علامة «إضافة ختم».',true),true);
-    let can=false;try{can=!!navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}
-    if(!can){share.hidden=true;share.parentElement.classList.add('one');btn.textContent='حفظ الملف'}
     share.onclick=async()=>{
       if(!ready||locked())return;
+      let can=!!navigator.share;try{if(can&&navigator.canShare)can=navigator.canShare({files:[ready]})}catch{}
+      if(!can){download(ready.name,ready);say('المتصفح ده ما بيفتحش المشاركة، فالملف نزل على جهازك. على الايفون افتح الأداة من Safari والمشاركة هتشتغل.',true);return}
       try{await navigator.share({files:[ready]});say('')}
       catch(e){if(e?.name!=='AbortError')say('المشاركة ما فتحتش. اضغط تاني، أو احفظ الملف وابعته من عندك.',true)}
     };
@@ -493,9 +494,19 @@ async function add(file){
   }
 }
 const take=async fs=>{for(const f of fs)await add(f)};
+// phones keep an old copy of the page: ask for the newest version, and reopen once if this one is behind
+let picked=false;
+const fresh=async()=>{
+  try{
+    const v=(await(await fetch('version.txt?t='+Date.now(),{cache:'no-store'})).text()).trim(),u=new URL(location.href);
+    if(!picked&&/^[0-9a-f]{8}$/.test(v)&&v!==VERSION&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}
+  }catch{}
+};
+fresh();addEventListener('pageshow',e=>{if(e.persisted)fresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)fresh()});
+$('files').onclick=()=>{picked=true};
 $('files').onchange=e=>{const f=[...e.target.files];e.target.value='';take(f)};
 const drop=$('drop');
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');take([...e.dataTransfer.files])};
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');picked=true;take([...e.dataTransfer.files])};
 }</script></body></html>
