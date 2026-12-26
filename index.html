@@ -69,7 +69,7 @@ button,input{font:inherit}:focus-visible{outline:3px solid var(--gold);outline-o
 <script src="lib/pdf.min.js"></script>
 <script src="lib/pdf.worker.min.js"></script>
 <script>{
-const VERSION='3cb5f2b6';
+const VERSION='58d20b8c';
 const $=i=>document.getElementById(i);
 const AR=/[\u0590-\u08ff\ufb50-\ufeff]/;
 // hands the finished file to the browser's own download
@@ -510,10 +510,17 @@ const fresh=async()=>{
 // ---- paste: a copied PDF file, or a PDF turned into text (what the iPhone shortcut copies) ----
 const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name||'');
 function textPdf(t){
-  const b=(t||'').replace(/^data:application\/pdf;base64,/,'').replace(/\s+/g,'');
-  if(!/^JVBER[A-Za-z0-9+\/]+=*$/.test(b))return null;
-  try{return new File([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],'pasted.pdf',{type:'application/pdf'})}catch{return null}
+  const b=(t||'').replace(/^\s*data:[^,]{0,80},/,'').replace(/[\s\u200e\u200f\ufeff]+/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  if(b.length<200||/[^A-Za-z0-9+\/=]/.test(b))return null;
+  try{
+    // the header may sit a little way in, and a file can come through encoded twice
+    let x=atob(b.replace(/=+$/,'')),p=x.slice(0,1024).indexOf('%PDF');
+    if(p<0&&/^JVBER/.test(x)){x=atob(x.replace(/\s+/g,'').replace(/=+$/,''));p=x.slice(0,1024).indexOf('%PDF')}
+    return p<0?null:new File([Uint8Array.from(x.slice(p),c=>c.charCodeAt(0))],'pasted.pdf',{type:'application/pdf'});
+  }catch{return null}
 }
+// says what was found, so a wrong step in the shortcut can be told from a refused paste
+const found=t=>!t?'الحافظة فاضية، أو اللي فيها ملف مش نص. (كود 1)':/^[A-Za-z0-9+\/=\s]{200,}$/.test(t)?`الاختصار نسخ ملف، بس مش PDF. (كود 2: ${t.trim().slice(0,12)}، ${t.length})`:`اللي في الحافظة كلام عادي مش عرض سعر. (كود 3: «${t.trim().slice(0,25)}»، ${t.length})`;
 const closeBox=()=>{$('pbox').hidden=true;$('pin').textContent=''};
 const got1=fs=>{picked=true;closeBox();take(fs)};
 const askPaste=why=>{
@@ -523,21 +530,24 @@ const askPaste=why=>{
 };
 $('paste').onclick=async()=>{
   picked=true;
+  const phone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  let seen='';
   try{
-    if(navigator.clipboard?.read){
+    if(phone&&navigator.clipboard?.readText){seen=await navigator.clipboard.readText();const f=textPdf(seen);if(f)return got1([f])}
+    else if(navigator.clipboard?.read){
       for(const it of await navigator.clipboard.read()){
         const p=it.types.find(t=>/application\/pdf$/.test(t));
         if(p)return got1([new File([await it.getType(p)],'pasted.pdf',{type:'application/pdf'})]);
-        if(it.types.includes('text/plain')){const f=textPdf(await(await it.getType('text/plain')).text());if(f)return got1([f])}
+        if(it.types.includes('text/plain')){seen=await(await it.getType('text/plain')).text();const f=textPdf(seen);if(f)return got1([f])}
       }
-    }else if(navigator.clipboard?.readText){const f=textPdf(await navigator.clipboard.readText());if(f)return got1([f])}
-    askPaste('ما لقيتش عرض سعر في الحافظة.');
-  }catch{askPaste('المتصفح ما سمحش بقراءة الحافظة من الزر.')}
+    }else if(navigator.clipboard?.readText){seen=await navigator.clipboard.readText();const f=textPdf(seen);if(f)return got1([f])}
+    askPaste(found(seen));
+  }catch(e){askPaste(`المتصفح ما سمحش بقراءة الحافظة. (كود 4: ${e?.name||''})`)}
 };
 addEventListener('paste',e=>{
   const d=e.clipboardData,fs=[...(d?.files||[])].filter(isPdf),f=fs.length?null:textPdf(d?.getData('text/plain'));
   if(fs.length||f){e.preventDefault();got1(f?[f]:fs)}
-  else if(e.target.closest?.('#pin')){e.preventDefault();$('pmsg').textContent='اللي اتلصق مش ملف PDF. انسخ ملف عرض السعر نفسه وجرب تاني.'}
+  else if(e.target.closest?.('#pin')){e.preventDefault();$('pmsg').textContent=found(d?.getData('text/plain'))}
 });
 $('pin').addEventListener('input',()=>{const f=textPdf($('pin').textContent);if(f)got1([f]);else $('pin').textContent=''});
 // ---- Android: once installed, the tool is in the share list and receives the file itself ----
