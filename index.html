@@ -182,8 +182,9 @@ async function signOnly(page){
 // ---- stamp: one picture and one placement, remembered in this browser ----
 // x and y are the stamp's centre and w its width, all as fractions of the page
 const keep=(k,v)=>{try{localStorage.setItem(k,v)}catch{}},got=k=>{try{return localStorage.getItem(k)}catch{return null}};
-const place={x:.26,y:.825,w:.24,where:'first'};
-try{const p=JSON.parse(got('stamp-place'));if(p){for(const k of['x','y','w'])if(p[k]>0&&p[k]<=1)place[k]=p[k];if(['first','last','ends','all','butlast'].includes(p.where))place.where=p.where}}catch{}
+const place={x:.26,y:.825,w:.2,where:'first'};
+try{const p=JSON.parse(got('stamp-place'));if(p){for(const k of['x','y','w'])if(p[k]>0&&p[k]<=1)place[k]=p[k];if(!got('stamp-small'))place.w*=.83;if(['first','last','ends','all','butlast'].includes(p.where))place.where=p.where}}catch{}
+keep('stamp-small','1');
 let stamp=null; // {raw,clear,url,ratio}
 const load=src=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=src});
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
@@ -254,6 +255,7 @@ async function measure(bytes){
   }
   doc.destroy();return out;
 }
+const DROP=10; // points left clear above the header
 // The chosen header and footer always sit at the very top and bottom, in place of any already there.
 // Content moves only when it would otherwise be covered.
 async function dress(pdf,bytes,info,use){
@@ -264,7 +266,7 @@ async function dress(pdf,bytes,info,use){
     if(!top&&!bot)continue;
     const p=ps[i],{width:W,height:H}=p.getSize(),m=info[i],size=n=>{const h=Math.min(W*kit[n].ratio,150);return{h,w:h/kit[n].ratio}};
     const h=top&&size('header'),f=bot&&size('footer'),len=m.end-m.top;
-    const a=h?h.h+2:m.top,b=f?H-f.h-2:Math.max(m.end,m.foot<H?m.foot:H-6);
+    const a=h?DROP+h.h+2:m.top,b=f?H-f.h-2:Math.max(m.end,m.foot<H?m.foot:H-6);
     let k=1,t=m.top;
     if(m.top<a||m.end>b){k=Math.min(1,(b-a)/len);t=m.top<a?a:Math.max(a,b-len*k)}
     const moved=k<1||t!==m.top,e=t+len*k; // the content now runs from t to e
@@ -281,7 +283,7 @@ async function dress(pdf,bytes,info,use){
     const strip=async(y0,y1)=>{plain??=await PDFLib.PDFDocument.load(bytes);const s=await pdf.embedPage(plain.getPages()[i],{left:0,right:W,bottom:H-y1,top:H-y0});p.drawPage(s,{x:0,y:H-y1,width:W,height:y1-y0})};
     if(moved&&!h&&m.head)await strip(0,m.head);
     if(moved&&!f&&m.foot<H)await strip(m.foot,H);
-    if(h)p.drawImage(pic.header,{x:(W-h.w)/2,y:H-h.h,width:h.w,height:h.h});
+    if(h)p.drawImage(pic.header,{x:(W-h.w)/2,y:H-DROP-h.h,width:h.w,height:h.h});
     if(f)p.drawImage(pic.footer,{x:(W-f.w)/2,y:0,width:f.w,height:f.h});
   }
 }
